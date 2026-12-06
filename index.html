@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Real-Time Foot Jump Tracker | AI Pose Analytics</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <style>
+    :root {
+      --bg-main: #090d16;
+      --bg-card: #111827;
+      --accent: #00f5d4;
+      --accent-glow: rgba(0, 245, 212, 0.25);
+      --secondary: #3b82f6;
+      --danger: #ef4444;
+      --warning: #f59e0b;
+      --text-primary: #f9fafb;
+      --text-muted: #9ca3af;
+      --border: #1f2937;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', sans-serif; }
+
+    body {
+      background: radial-gradient(circle at top, #131c31 0%, var(--bg-main) 65%);
+      color: var(--text-primary);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px 14px;
+    }
+
+    header { text-align: center; margin-bottom: 20px; }
+
+    .badge {
+      display: inline-block;
+      background: rgba(0, 245, 212, 0.12);
+      color: var(--accent);
+      border: 1px solid rgba(0, 245, 212, 0.3);
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+
+    h1 { font-size: 1.7rem; font-weight: 800; letter-spacing: -0.5px; }
+    .subtitle { color: var(--text-muted); font-size: 0.85rem; margin-top: 4px; }
+
+    .dashboard {
+      width: 100%;
+      max-width: 980px;
+      display: grid;
+      grid-template-columns: 1fr 310px;
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width: 820px) {
+      .dashboard { grid-template-columns: 1fr; }
+    }
+
+    .camera-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    .viewport-wrapper {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #05080f;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid #263244;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    .overlay-message {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+      background: rgba(9, 13, 22, 0.88);
+      backdrop-filter: blur(4px);
+      z-index: 10;
+    }
+
+    .overlay-message.hidden { display: none; }
+    .overlay-message h3 { color: var(--accent); margin-bottom: 8px; font-size: 1.05rem; }
+    .overlay-message p { color: var(--text-muted); font-size: 0.82rem; max-width: 360px; line-height: 1.5; }
+
+    .side-panel { display: flex; flex-direction: column; gap: 12px; }
+
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+
+    .stat-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .stat-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--text-muted);
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .stat-value { font-size: 1.65rem; font-weight: 800; color: var(--text-primary); }
+    .stat-value.accent { color: var(--accent); text-shadow: 0 0 20px var(--accent-glow); }
+    .stat-unit { font-size: 0.8rem; font-weight: 600; color: var(--text-muted); margin-left: 3px; }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.05);
+      width: 100%;
+    }
+
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--warning); box-shadow: 0 0 8px var(--warning); }
+    .dot.grounded { background: #6b7280; box-shadow: none; }
+    .dot.airborne { background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+
+    .controls { display: flex; flex-direction: column; gap: 8px; }
+
+    button {
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: none;
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent) 0%, #00c4a7 100%);
+      color: #041311;
+      box-shadow: 0 4px 16px var(--accent-glow);
+    }
+
+    .btn-primary:hover { transform: translateY(-1px); filter: brightness(1.06); }
+    .btn-secondary { background: #1f2937; color: var(--text-primary); border: 1px solid #374151; }
+    .btn-secondary:hover { background: #283548; }
+
+    .history-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+
+    .history-list {
+      list-style: none;
+      margin-top: 8px;
+      max-height: 120px;
+      overflow-y: auto;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .history-list li {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .history-list li:last-child { border-bottom: none; }
+    .history-list li strong { color: var(--accent); }
+  </style>
+</head>
+<body>
+
+  <header>
+    <span class="badge">Feet-Only Ground Contact Detection</span>
+    <h1>Real-Time Vertical Jump Tracker</h1>
+    <p class="subtitle">Data activates strictly upon simultaneous dual-foot takeoff</p>
+  </header>
+
+  <main class="dashboard">
+    <section class="camera-card">
+      <div class="viewport-wrapper">
+        <video id="video" autoplay playsinline style="display:none;"></video>
+        <canvas id="canvas" width="640" height="480"></canvas>
+
+        <div id="cameraOverlay" class="overlay-message">
+          <h3 id="overlayTitle">Initializing Camera...</h3>
+          <p id="overlayText">Position the camera so both feet are clearly visible on the floor.</p>
+        </div>
+      </div>
+    </section>
+
+    <aside class="side-panel">
+      <div class="stat-card">
+        <div class="stat-label">Foot Contact Status</div>
+        <div class="status-pill">
+          <span id="statusDot" class="dot"></span>
+          <span id="status">Detecting feet...</span>
+        </div>
+      </div>
+
+      <div class="stat-row">
+        <div class="stat-card">
+          <div class="stat-label">Valid Jumps</div>
+          <div class="stat-value accent" id="jumpCount">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Live Air Time</div>
+          <div class="stat-value"><span id="liveAirTime">0</span><span class="stat-unit">ms</span></div>
+        </div>
+      </div>
+
+      <div class="stat-row">
+        <div class="stat-card">
+          <div class="stat-label">Last Jump</div>
+          <div class="stat-value"><span id="lastJumpCm">0.0</span><span class="stat-unit">cm</span></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Best Jump</div>
+          <div class="stat-value accent"><span id="bestJumpCm">0.0</span><span class="stat-unit">cm</span></div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button id="calibrateBtn" class="btn-primary">Set Floor Level (Feet)</button>
+        <button id="switchCamBtn" class="btn-secondary">Switch Front / Rear Camera</button>
+        <button id="resetBtn" class="btn-secondary">Reset Session Data</button>
+      </div>
+
+      <div class="history-card">
+        <div class="stat-label">Recorded Jump Log</div>
+        <ul id="historyList" class="history-list">
+          <li>Standby — jump to record data.</li>
+        </ul>
+      </div>
+    </aside>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
